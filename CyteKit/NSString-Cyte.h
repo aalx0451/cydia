@@ -40,6 +40,8 @@
 #ifndef CyteKit_NSString_Cydia_H
 #define CyteKit_NSString_Cydia_H
 
+#include <Foundation/Foundation.h>
+
 @interface NSString (Cyte)
 + (NSString *) stringWithUTF8BytesNoCopy:(const char *)bytes length:(int)length;
 + (NSString *) stringWithUTF8Bytes:(const char *)bytes length:(int)length;
