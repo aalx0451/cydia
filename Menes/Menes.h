@@ -41,6 +41,7 @@
 #define Menes_Menes_H
 
 #include "Menes/invocationWithSelector.h"
+#include "Menes/radixSortWithSelector.h"
 #include "Menes/yieldToSelector.h"
 
 #endif//Menes_Menes_H
