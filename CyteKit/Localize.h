@@ -48,4 +48,6 @@ static inline NSString *UCLocalizeEx(NSString *key, NSString *value = nil) {
 
 #define UCLocalize(key) UCLocalizeEx(@ key)
 
+extern NSString *Elision_;
+
 #endif//CyteKit_Localize_H
