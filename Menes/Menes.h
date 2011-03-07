@@ -40,6 +40,8 @@
 #ifndef Menes_Menes_H
 #define Menes_Menes_H
 
+#include "Menes/ObjectHandle.h"
+
 #include "Menes/invocationWithSelector.h"
 #include "Menes/radixSortWithSelector.h"
 #include "Menes/yieldToSelector.h"
