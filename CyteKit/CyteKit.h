@@ -32,6 +32,7 @@
 #include "CyteKit/WebViewTableViewCell.h"
 
 #include "CyteKit/countByEnumeratingWithState.h"
+#include "CyteKit/extern.h"
 #include "CyteKit/stringWithUTF8Bytes.h"
 #include "CyteKit/webScriptObjectInContext.h"
 
