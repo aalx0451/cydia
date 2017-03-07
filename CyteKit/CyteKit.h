@@ -24,6 +24,7 @@
 
 #include "CyteKit/Application.h"
 #include "CyteKit/CyteObject.h"
+#include "CyteKit/ListController.h"
 #include "CyteKit/NavigationController.h"
 #include "CyteKit/TableViewCell.h"
 #include "CyteKit/TabBarController.h"
