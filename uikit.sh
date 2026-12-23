@@ -1,2 +1,18 @@
-#!/bin/bash
-LANG=C exec /sw/bin/sed -i -e 's@\(\x0C\x00\x00\x00\x4C\x00\x00\x00\x18\x00\x00\x00\x02\x00\x00\x00\)\x00...\(\x00\x00\x01\x00/System/Library/Frameworks/UIKit.framework/UIKit\x00\x00\x00\x00\)@\1\x00\x00\xF6\x0C\2@g' "$1"
+#!/usr/bin/env python3
+import re
+import sys
+
+path = sys.argv[1]
+pattern = re.compile(
+    rb"(\x0c\x00\x00\x00\x4c\x00\x00\x00\x18\x00\x00\x00\x02\x00\x00\x00)"
+    rb"\x00..."
+    rb"(\x00\x00\x01\x00/System/Library/Frameworks/UIKit.framework/UIKit\x00\x00\x00\x00)",
+    re.DOTALL,
+)
+
+with open(path, "rb") as fh:
+    data = fh.read()
+patched = pattern.sub(rb"\1\x00\x00\xf6\x0c\2", data)
+if patched != data:
+    with open(path, "wb") as fh:
+        fh.write(patched)
