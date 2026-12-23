@@ -27,9 +27,7 @@ cycxx := $(CXX) $(common_flags) -fmessage-length=0 -O2 -fvisibility=hidden
 
 flag := -I.
 flag += -I$(APT_PREFIX)/include
-ifneq ($(strip $(SYSROOT)),)
-flag += -isystem $(SYSROOT)/usr/include
-endif
+# -isysroot already searches usr/include after clang builtins
 flag += -idirafter icu/icuSources/common
 flag += -idirafter icu/icuSources/i18n
 flag += -DAPT_PKG_EXPOSE_STRING_VIEW
@@ -44,9 +42,9 @@ flag += -Wno-shift-op-parentheses
 flag += -Wno-unknown-pragmas
 flag += -Wno-unknown-warning-option
 
-plus := -std=c++17 -fobjc-call-cxx-cdtors -fvisibility-inlines-hidden
+plus := -std=gnu++17 -D_LIBCPP_ENABLE_CXX17_REMOVED_UNARY_BINARY_FUNCTION -fobjc-call-cxx-cdtors -fvisibility-inlines-hidden
 
-link := -Wl,-dead_strip -Wl,-no_dead_strip_inits_and_terms
+link := $(LDFLAGS) -Wl,-dead_strip -Wl,-no_dead_strip_inits_and_terms
 link += -L$(APT_PREFIX)/lib
 ifneq ($(strip $(SYSROOT)),)
 link += -L$(SYSROOT)/usr/lib
@@ -63,7 +61,7 @@ libs += -framework SystemConfiguration
 libs += -framework WebCore
 libs += -framework WebKit
 libs += -framework UIKit
-libs += -lapt-pkg
+libs += -lapt-pkg -lbz2 -lcrypto -llz4 -llzma -lxxhash -lzstd
 libs += -licucore -lz -liconv
 
 dirs := Menes CyteKit Cydia SDURLCache

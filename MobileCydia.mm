@@ -30,7 +30,9 @@
 #include <unicode/utrans.h>
 
 #include <objc/objc.h>
+#define _error _objc_runtime_error
 #include <objc/runtime.h>
+#undef _error
 
 #include <CoreGraphics/CoreGraphics.h>
 #include <Foundation/Foundation.h>
@@ -41,7 +43,10 @@
 #include <CoreFoundation/CFInternal.h>
 #endif
 
-#include <CoreFoundation/CFUniChar.h>
+#define kCFUniCharLetterCharacterSet kCFCharacterSetLetter
+static inline bool CFUniCharIsMemberOf(UTF32Char c, CFCharacterSetPredefinedSet s) {
+    return CFCharacterSetIsLongCharacterMember(CFCharacterSetGetPredefined(s), c);
+}
 
 #include <SystemConfiguration/SystemConfiguration.h>
 
@@ -73,6 +78,12 @@
 #include <apt-pkg/debindexfile.h>
 #include <apt-pkg/debmetaindex.h>
 #include <apt-pkg/error.h>
+#include <apt-pkg/fileutl.h>
+#include <apt-pkg/install-progress.h>
+#include <apt-pkg/pkgsystem.h>
+#include <apt-pkg/progress.h>
+#include <apt-pkg/update.h>
+#include <apt-pkg/upgrade.h>
 #include <apt-pkg/init.h>
 #include <apt-pkg/mmap.h>
 #include <apt-pkg/pkgrecords.h>
@@ -634,7 +645,7 @@ static _H<NSArray> CollationStarts_;
 static UTransliterator *CollationTransl_;
 //static Function<NSString *, NSString *> CollationModify_;
 
-typedef std::basic_string<UChar> ustring;
+typedef std::basic_string<char16_t> ustring;
 static ustring CollationString_;
 
 #define CUC const ustring &str(*reinterpret_cast<const ustring *>(rep))
@@ -662,12 +673,12 @@ static struct UReplaceableCallbacks CollationUCalls_ = {
 
     .replace = [](UReplaceable *rep, int32_t start, int32_t limit, const UChar *text, int32_t length) -> void { UC;
         //fprintf(stderr, "replace(%d, %d, %d) : %d\n", start, limit, length, str.size());
-        str.replace(start, limit - start, text, length);
+        str.replace(start, limit - start, reinterpret_cast<const char16_t *>(text), length);
     },
 
     .extract = [](UReplaceable *rep, int32_t start, int32_t limit, UChar *dst) -> void { UC;
         //fprintf(stderr, "extract(%d, %d) : %d\n", start, limit, str.size());
-        str.copy(dst, limit - start, start);
+        str.copy(reinterpret_cast<char16_t *>(dst), limit - start, start);
     },
 
     .copy = [](UReplaceable *rep, int32_t start, int32_t limit, int32_t dest) -> void { UC;
@@ -2285,7 +2296,10 @@ struct PackageNameOrdering :
     pkgRecords::Parser &parser([database_ records]->Lookup(file_));
 
     const char *start, *end;
-    if (!parser.Find([name UTF8String], start, end))
+    const char *rstart = nullptr, *rend = nullptr;
+    parser.GetRec(rstart, rend);
+    pkgTagSection sec;
+    if (!rstart || !rend || rend <= rstart || !sec.Scan(rstart, rend - rstart, true) || !sec.Find([name UTF8String], start, end))
         return (NSString *) [NSNull null];
 
     return [NSString stringWithString:[(NSString *) CYStringCreate(start, end - start) autorelease]];
@@ -2343,7 +2357,10 @@ struct PackageNameOrdering :
             for (size_t i(0); i != sizeof(names) / sizeof(names[0]); ++i) {
                 const char *start, *end;
 
-                if (parser->Find(names[i].name_, start, end)) {
+                const char *rstart = nullptr, *rend = nullptr;
+                parser->GetRec(rstart, rend);
+                pkgTagSection sec;
+                if (rstart && rend && rend > rstart && sec.Scan(rstart, rend - rstart, true) && sec.Find(names[i].name_, start, end)) {
                     CYString &value(*names[i].value_);
                     _profile(Package$parse$Value)
                         value.set(pool_, start, end - start);
@@ -2390,7 +2407,7 @@ struct PackageNameOrdering :
         _end
 
         _profile(Package$initWithVersion$Cache)
-            name_.set(NULL, version_.Display());
+            name_.set(NULL, iterator.Name());
 
             latest_.set(NULL, StripVersion_(version_.VerStr()));
 
@@ -2418,7 +2435,7 @@ struct PackageNameOrdering :
 
             _profile(Package$initWithVersion$Transliterate$u_strFromUTF8WithSub)
             CollationString_.resize(name_.size());
-            u_strFromUTF8WithSub(&CollationString_[0], CollationString_.size(), &length, name_.data(), name_.size(), 0xfffd, NULL, &code);
+            u_strFromUTF8WithSub(reinterpret_cast<UChar *>(&CollationString_[0]), CollationString_.size(), &length, name_.data(), name_.size(), 0xfffd, NULL, &code);
             if (!U_SUCCESS(code))
                 break;
             CollationString_.resize(length);
@@ -2433,7 +2450,7 @@ struct PackageNameOrdering :
             _end
 
             _profile(Package$initWithVersion$Transliterate$u_strToUTF8WithSub$preflight)
-            u_strToUTF8WithSub(NULL, 0, &length, CollationString_.data(), CollationString_.size(), 0xfffd, NULL, &code);
+            u_strToUTF8WithSub(NULL, 0, &length, reinterpret_cast<const UChar *>(CollationString_.data()), CollationString_.size(), 0xfffd, NULL, &code);
             if (code == U_BUFFER_OVERFLOW_ERROR)
                 code = U_ZERO_ERROR;
             else if (!U_SUCCESS(code))
@@ -2445,7 +2462,7 @@ struct PackageNameOrdering :
             transform = pool_->malloc<char>(length);
             _end
             _profile(Package$initWithVersion$Transliterate$u_strToUTF8WithSub$transform)
-            u_strToUTF8WithSub(transform, length, NULL, CollationString_.data(), CollationString_.size(), 0xfffd, NULL, &code);
+            u_strToUTF8WithSub(transform, length, NULL, reinterpret_cast<const UChar *>(CollationString_.data()), CollationString_.size(), 0xfffd, NULL, &code);
             if (!U_SUCCESS(code))
                 break;
             _end
@@ -2454,40 +2471,50 @@ struct PackageNameOrdering :
         } while (false); _end
 
         _profile(Package$initWithVersion$Tags)
-#ifdef __arm64__
-            pkgCache::TagIterator tag(version_.TagList());
-#else
-            pkgCache::TagIterator tag(iterator.TagList());
-#endif
-            if (!tag.end()) {
-                tags_ = [NSMutableArray arrayWithCapacity:8];
+            if (!file_.end()) {
+                pkgRecords::Parser &tparser([database_ records]->Lookup(file_));
+                const char *rstart = nullptr, *rend = nullptr;
+                tparser.GetRec(rstart, rend);
+                pkgTagSection tsec;
+                std::string tagval;
+                if (rstart && rend && rend > rstart && tsec.Scan(rstart, rend - rstart, true))
+                    tagval = tsec.FindS("Tag");
+                if (!tagval.empty()) {
+                    tags_ = [NSMutableArray arrayWithCapacity:8];
+                    size_t pos = 0;
+                    while (pos < tagval.size()) {
+                        while (pos < tagval.size() && (tagval[pos] == ' ' || tagval[pos] == ',')) ++pos;
+                        size_t next = tagval.find(',', pos);
+                        std::string item = tagval.substr(pos, next == std::string::npos ? std::string::npos : next - pos);
+                        while (!item.empty() && item.back() == ' ') item.pop_back();
+                        pos = next == std::string::npos ? tagval.size() : next + 1;
+                        if (item.empty()) continue;
+                        const char *name = item.c_str();
+                        NSString *string((NSString *) CYStringCreate(name));
+                        if (string == nil)
+                            continue;
 
-                goto tag; for (; !tag.end(); ++tag) tag: {
-                    const char *name(tag.Name());
-                    NSString *string((NSString *) CYStringCreate(name));
-                    if (string == nil)
-                        continue;
+                        [tags_ addObject:[string autorelease]];
 
-                    [tags_ addObject:[string autorelease]];
+                        if (role_ == 0 && strncmp(name, "role::", 6) == 0 /*&& strcmp(name, "role::leaper") != 0*/) {
+                            if (strcmp(name + 6, "enduser") == 0)
+                                role_ = 1;
+                            else if (strcmp(name + 6, "hacker") == 0)
+                                role_ = 2;
+                            else if (strcmp(name + 6, "developer") == 0)
+                                role_ = 3;
+                            else if (strcmp(name + 6, "cydia") == 0)
+                                role_ = 7;
+                            else
+                                role_ = 4;
+                        }
 
-                    if (role_ == 0 && strncmp(name, "role::", 6) == 0 /*&& strcmp(name, "role::leaper") != 0*/) {
-                        if (strcmp(name + 6, "enduser") == 0)
-                            role_ = 1;
-                        else if (strcmp(name + 6, "hacker") == 0)
-                            role_ = 2;
-                        else if (strcmp(name + 6, "developer") == 0)
-                            role_ = 3;
-                        else if (strcmp(name + 6, "cydia") == 0)
-                            role_ = 7;
-                        else
-                            role_ = 4;
-                    }
-
-                    if (strncmp(name, "cydia::", 7) == 0) {
-                        if (strcmp(name + 7, "essential") == 0)
-                            essential_ = true;
-                        else if (strcmp(name + 7, "obsolete") == 0)
-                            obsolete_ = true;
+                        if (strncmp(name, "cydia::", 7) == 0) {
+                            if (strcmp(name + 7, "essential") == 0)
+                                essential_ = true;
+                            else if (strcmp(name + 7, "obsolete") == 0)
+                                obsolete_ = true;
+                        }
                     }
                 }
             }
@@ -3334,7 +3361,7 @@ class CydiaLogCleaner :
     public pkgArchiveCleaner
 {
   protected:
-    virtual void Erase(const char *File, std::string Pkg, std::string Ver, struct stat &St) {
+    virtual void Erase(int const dirfd, char const * const File, std::string const &Pkg, std::string const &Ver, struct stat const &St) override {
         unlink(File);
     }
 };
@@ -3676,7 +3703,7 @@ class CydiaLogCleaner :
   open:
     delock_ = GetStatusDate();
     _profile(reloadDataWithInvocation$pkgCacheFile)
-        opened = cache_.Open(progress, false);
+        opened = cache_.Open(&progress, false);
     _end
     if (!opened) {
         // XXX: this block should probably be merged with popError: in some way
@@ -3992,7 +4019,8 @@ class CydiaLogCleaner :
 
     delock_ = nil;
 
-    pkgPackageManager::OrderResult result(manager_->DoInstall(statusfd_));
+    APT::Progress::PackageManagerProgressFd pm_progress(statusfd_);
+    pkgPackageManager::OrderResult result(manager_->DoInstall(&pm_progress));
 
     NSString *oextended(@"/var/lib/apt/extended_states");
     NSString *nextended(Cache("extended_states"));
@@ -4035,7 +4063,7 @@ class CydiaLogCleaner :
 
 - (bool) upgrade {
     NSString *title(UCLocalize("UPGRADE"));
-    if ([self popErrorWithTitle:title forOperation:pkgDistUpgrade(cache_)])
+    if ([self popErrorWithTitle:title forOperation:APT::Upgrade::Upgrade(cache_, APT::Upgrade::ALLOW_EVERYTHING)])
         return false;
     return true;
 }
@@ -8431,7 +8459,7 @@ _end
 - (void) resolve {
     pkgProblemResolver *resolver = [database_ resolver];
 
-    resolver->InstallProtect();
+    /* InstallProtect folded into Resolve in APT 3.x */
     if (!resolver->Resolve(true))
         _error->Discard();
 }

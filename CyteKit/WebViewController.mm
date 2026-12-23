@@ -1199,7 +1199,7 @@ static _H<NSString> UserAgent_;
         ($JSObjectCallAsFunction)(context, object, NULL, 0, NULL, NULL);
 
     // XXX: the JavaScript code submits a form, which seems to happen asynchronously
-    NSObject *target([CyteWebViewController class]);
+    NSObject *target((NSObject *)[CyteWebViewController class]);
     [NSObject cancelPreviousPerformRequestsWithTarget:target selector:@selector(_lockJavaScript:) object:preferences];
     [target performSelector:@selector(_lockJavaScript:) withObject:preferences afterDelay:1];
 }
@@ -1382,7 +1382,7 @@ MSClassHook(NSUserDefaults)
 
 MSHook(id, NSUserDefaults$objectForKey$, NSUserDefaults *self, SEL _cmd, NSString *key) {
     if ([key respondsToSelector:@selector(isEqualToString:)] && [key isEqualToString:@"WebKitLocalStorageDatabasePathPreferenceKey"])
-        return [NSString stringWithFormat:@"%@/%@/%@", NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES).firstObject, NSBundle.mainBundle.bundleIdentifier, @"LocalStorage"];
+        return [NSString stringWithFormat:@"%@/%@/%@", [NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, YES) objectAtIndex:0], NSBundle.mainBundle.bundleIdentifier, @"LocalStorage"];
     return _NSUserDefaults$objectForKey$(self, _cmd, key);
 }
 

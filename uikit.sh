@@ -12,7 +12,7 @@ pattern = re.compile(
 
 with open(path, "rb") as fh:
     data = fh.read()
-patched = pattern.sub(rb"\1\x00\x00\xf6\x0c\2", data)
+patched = pattern.sub(lambda m: m.group(1) + b"\x00\x00\xf6\x0c" + m.group(2), data)
 if patched != data:
     with open(path, "wb") as fh:
         fh.write(patched)
