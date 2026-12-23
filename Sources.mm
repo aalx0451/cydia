@@ -35,8 +35,6 @@ void CydiaWriteSources() {
     FILE *file(fopen(SOURCES_LIST, "w"));
     _assert(file != NULL);
 
-    fprintf(file, "deb http://apt.saurik.com/ ios/%.2f main\n", kCFCoreFoundationVersionNumber);
-
     for (NSString *key in [Sources_ allKeys]) {
         if ([key hasPrefix:@"deb:http:"] && [Sources_ objectForKey:[NSString stringWithFormat:@"deb:https:%s", [key UTF8String] + 9]])
             continue;
@@ -45,13 +43,14 @@ void CydiaWriteSources() {
 
         NSArray *sections([source objectForKey:@"Sections"] ?: [NSArray array]);
 
-        fprintf(file, "%s %s %s%s%s\n",
+        fprintf(file, "Types: %s\nURIs: %s\nSuites: %s\n",
             [[source objectForKey:@"Type"] UTF8String],
             [[source objectForKey:@"URI"] UTF8String],
-            [[source objectForKey:@"Distribution"] UTF8String],
-            [sections count] == 0 ? "" : " ",
-            [[sections componentsJoinedByString:@" "] UTF8String]
+            [[source objectForKey:@"Distribution"] UTF8String]
         );
+        if ([sections count] != 0)
+            fprintf(file, "Components: %s\n", [[sections componentsJoinedByString:@" "] UTF8String]);
+        fprintf(file, "Trusted: yes\n\n");
     }
 
     fclose(file);

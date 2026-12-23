@@ -76,9 +76,9 @@
 #include <apt-pkg/init.h>
 #include <apt-pkg/mmap.h>
 #include <apt-pkg/pkgrecords.h>
-#include <apt-pkg/sha1.h>
+#include <apt-pkg/hashes.h>
 #include <apt-pkg/sourcelist.h>
-#include <apt-pkg/sptr.h>
+#include <memory>
 #include <apt-pkg/strutl.h>
 #include <apt-pkg/tagfile.h>
 
@@ -944,7 +944,7 @@ typedef std::map< unsigned long, _H<Source> > SourceMap;
     pkgProblemResolver *resolver_;
     pkgAcquire *fetcher_;
     FileFd *lock_;
-    SPtr<pkgPackageManager> manager_;
+    std::unique_ptr<pkgPackageManager> manager_;
     pkgSourceList *list_;
 
     SourceMap sourceMap_;
@@ -3612,28 +3612,7 @@ class CydiaLogCleaner :
 }
 
 - (bool) popErrorWithTitle:(NSString *)title forReadList:(pkgSourceList &)list {
-    if ([self popErrorWithTitle:title forOperation:list.ReadMainList()])
-        return true;
-    return false;
-
-    list.Reset();
-
-    bool error(false);
-
-    if (access("/etc/apt/sources.list", F_OK) == 0)
-        error |= [self popErrorWithTitle:title forOperation:list.ReadAppend("/etc/apt/sources.list")];
-
-    std::string base("/etc/apt/sources.list.d");
-    if (DIR *sources = opendir(base.c_str())) {
-        while (dirent *source = readdir(sources))
-            if (source->d_name[0] != '.' && source->d_namlen > 5 && strcmp(source->d_name + source->d_namlen - 5, ".list") == 0 && strcmp(source->d_name, "cydia.list") != 0)
-                error |= [self popErrorWithTitle:title forOperation:list.ReadAppend((base + "/" + source->d_name).c_str())];
-        closedir(sources);
-    }
-
-    error |= [self popErrorWithTitle:title forOperation:list.ReadAppend(SOURCES_LIST)];
-
-    return error;
+    return [self popErrorWithTitle:title forOperation:list.ReadMainList()];
 }
 
 - (void) reloadDataWithInvocation:(NSInvocation *)invocation {
@@ -3649,7 +3628,7 @@ class CydiaLogCleaner :
 
     delete list_;
     list_ = NULL;
-    manager_ = NULL;
+    manager_.reset();
     delete lock_;
     lock_ = NULL;
     delete fetcher_;
@@ -3950,7 +3929,7 @@ class CydiaLogCleaner :
     if ([self popErrorWithTitle:title forReadList:list])
         return false;
 
-    manager_ = (_system->CreatePM(cache_));
+    manager_.reset(_system->CreatePM(cache_));
     if ([self popErrorWithTitle:title forOperation:manager_->GetArchives(fetcher_, &list, &records)])
         return false;
 
@@ -5179,27 +5158,27 @@ bool DepSubstrate(const pkgCache::VerIterator &iterator) {
     [self setTitle:title];
     // implicit updateProgress
 
-    SHA1SumValue notifyconf; {
+    HashString notifyconf; {
         FileFd file;
         if (!file.Open(NotifyConfig_, FileFd::ReadOnly))
             _error->Discard();
         else {
             MMap mmap(file, MMap::ReadOnly);
-            SHA1Summation sha1;
+            Hashes sha1(Hashes::SHA1SUM);
             sha1.Add(reinterpret_cast<uint8_t *>(mmap.Data()), mmap.Size());
-            notifyconf = sha1.Result();
+            notifyconf = sha1.GetHashString(Hashes::SHA1SUM);
         }
     }
 
-    SHA1SumValue springlist; {
+    HashString springlist; {
         FileFd file;
         if (!file.Open(SpringBoard_, FileFd::ReadOnly))
             _error->Discard();
         else {
             MMap mmap(file, MMap::ReadOnly);
-            SHA1Summation sha1;
+            Hashes sha1(Hashes::SHA1SUM);
             sha1.Add(reinterpret_cast<uint8_t *>(mmap.Data()), mmap.Size());
-            springlist = sha1.Result();
+            springlist = sha1.GetHashString(Hashes::SHA1SUM);
         }
     }
 
@@ -5214,9 +5193,9 @@ bool DepSubstrate(const pkgCache::VerIterator &iterator) {
             _error->Discard();
         else {
             MMap mmap(file, MMap::ReadOnly);
-            SHA1Summation sha1;
+            Hashes sha1(Hashes::SHA1SUM);
             sha1.Add(reinterpret_cast<uint8_t *>(mmap.Data()), mmap.Size());
-            if (!(notifyconf == sha1.Result()))
+            if (!(notifyconf == sha1.GetHashString(Hashes::SHA1SUM)))
                 Finish_ = 4;
         }
     }
@@ -5227,9 +5206,9 @@ bool DepSubstrate(const pkgCache::VerIterator &iterator) {
             _error->Discard();
         else {
             MMap mmap(file, MMap::ReadOnly);
-            SHA1Summation sha1;
+            Hashes sha1(Hashes::SHA1SUM);
             sha1.Add(reinterpret_cast<uint8_t *>(mmap.Data()), mmap.Size());
-            if (!(springlist == sha1.Result()))
+            if (!(springlist == sha1.GetHashString(Hashes::SHA1SUM)))
                 Finish_ = 3;
         }
     }
@@ -6250,7 +6229,7 @@ static void HomeControllerReachabilityCallback(SCNetworkReachabilityRef reachabi
         [self setURL:[NSURL URLWithString:[NSString stringWithFormat:@"%@/#!/home/", UI_]]];
         [self reloadData];
 
-        reachability_ = SCNetworkReachabilityCreateWithName(kCFAllocatorDefault, "cydia.saurik.com");
+        reachability_ = SCNetworkReachabilityCreateWithName(kCFAllocatorDefault, "aalx0451.github.io");
         if (reachability_ != NULL) {
             SCNetworkReachabilityContext context = {0, self, NULL, NULL, NULL};
             SCNetworkReachabilitySetCallback(reachability_, HomeControllerReachabilityCallback, &context);
@@ -8012,7 +7991,7 @@ static void HomeControllerReachabilityCallback(SCNetworkReachabilityRef reachabi
     [alert setContext:@"source"];
 
     [alert setNumberOfRows:1];
-    [alert addTextFieldWithValue:@"http://" label:@""];
+    [alert addTextFieldWithValue:@"https://" label:@""];
 
     NSObject<UITextInputTraits> *traits = [[alert textField] textInputTraits];
     [traits setAutocapitalizationType:UITextAutocapitalizationTypeNone];
@@ -8171,7 +8150,7 @@ static void HomeControllerReachabilityCallback(SCNetworkReachabilityRef reachabi
 }
 
 - (bool) requestUpdate {
-    if (CyteIsReachable("cydia.saurik.com")) {
+    if (CyteIsReachable("aalx0451.github.io")) {
         [self beginUpdate];
         return true;
     } else {
@@ -8284,7 +8263,7 @@ static void HomeControllerReachabilityCallback(SCNetworkReachabilityRef reachabi
     //  - We already auto-refreshed this launch.
     //  - Auto-refresh is disabled.
     //  - Cydia's server is not reachable
-    if (recently || loaded_ || ManualRefresh || !CyteIsReachable("cydia.saurik.com")) {
+    if (recently || loaded_ || ManualRefresh || !CyteIsReachable("aalx0451.github.io")) {
         // If we are cancelling, we need to make sure it knows it's already loaded.
         loaded_ = true;
 
@@ -8871,8 +8850,6 @@ _end
 }
 
 - (void) applicationDidEnterBackground:(UIApplication *)application {
-    if (kCFCoreFoundationVersionNumber < 1000 && [self isSafeToSuspend])
-        return [self terminateWithSuccess];
     Backgrounded_ = [NSDate date];
     [self saveState];
 }
@@ -8882,6 +8859,7 @@ _end
         return;
 
     NSTimeInterval interval([Backgrounded_ timeIntervalSinceNow]);
+    Backgrounded_ = nil;
 
     if (interval <= -(30*60)) {
         [tabbar_ setSelectedIndex:0];
@@ -8889,7 +8867,7 @@ _end
     }
 
     if (interval <= -(15*60)) {
-        if (CyteIsReachable("cydia.saurik.com")) {
+        if (CyteIsReachable("aalx0451.github.io")) {
             [tabbar_ beginUpdate];
             [appcache_ reloadURLWithCache:YES];
         }
@@ -9381,10 +9359,7 @@ int main(int argc, char *argv[]) {
     }
 
     if ([Version_ unsignedIntValue] == 0) {
-        CydiaAddSource(@"http://apt.thebigboss.org/repofiles/cydia/", @"stable", [NSMutableArray arrayWithObject:@"main"]);
-        CydiaAddSource(@"http://apt.modmyi.com/", @"stable", [NSMutableArray arrayWithObject:@"main"]);
-        CydiaAddSource(@"http://cydia.zodttd.com/repo/cydia/", @"stable", [NSMutableArray arrayWithObject:@"main"]);
-        CydiaAddSource(@"http://repo666.ultrasn0w.com/", @"./");
+        CydiaAddSource(@"https://aalx0451.github.io/nix-aalx-repo/", @"./");
 
         Version_ = [NSNumber numberWithUnsignedInt:1];
 
@@ -9427,15 +9402,16 @@ int main(int argc, char *argv[]) {
             _assert(errno == ENOENT);
     }
 
-    system("/usr/libexec/cydia/cydo /bin/ln -sf /var/mobile/Library/Caches/com.saurik.Cydia/sources.list /etc/apt/sources.list.d/cydia.list");
+    system("/usr/libexec/cydia/cydo /bin/rm -f /etc/apt/sources.list.d/cydia.list");
+    system("/usr/libexec/cydia/cydo /bin/ln -sf " SOURCES_LIST " /etc/apt/sources.list.d/cydia.sources");
 
     /* APT Initialization {{{ */
     _assert(pkgInitConfig(*_config));
     _assert(pkgInitSystem(*_config, _system));
 
     _config->Set("Acquire::AllowInsecureRepositories", true);
+    _config->Set("Acquire::AllowDowngradeToInsecureRepositories", true);
     _config->Set("Acquire::Check-Valid-Until", false);
-    _config->Set("Dir::Bin::Methods::store", "/Applications/Cydia.app/store");
 
     _config->Set("pkgCacheGen::ForceEssential", "");
 
@@ -9450,7 +9426,7 @@ int main(int argc, char *argv[]) {
     size = sizeof(usermem);
     if (sysctlbyname("hw.usermem", &usermem, &size, NULL, 0) == -1)
         usermem = 0;
-    _config->Set("Acquire::http::MaxParallel", usermem >= 384 * 1024 * 1024 ? 16 : 3);
+    _config->Set("Acquire::http::MaxParallel", usermem >= 384 * 1024 * 1024 ? 16 : 8);
 
     mkdir([Cache("archives") UTF8String], 0755);
     mkdir([Cache("archives/partial") UTF8String], 0755);
